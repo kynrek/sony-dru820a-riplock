@@ -22,7 +22,7 @@ One drive, USB version (DRX-820U), firmware 2.0c. Times run from the start of th
 | The same disc | 10 min 58 s | **8 min 10 s** with B | See [Slow-downs](#slow-downs) |
 | Dual layer, about 8.3 GB | 18 min 46 s (7.4 MB/s) | **12 min 51 s (10.7 MB/s)** with B | **Different discs**, so only a rough comparison |
 
-All three patched reads were identical to an earlier rip of the same disc, down to the last byte. A fourth read, of the single-layer disc with B, failed: see below.
+All three were identical to an earlier rip of the same disc, down to the last byte. We later wiped the single-layer disc and read it once more with B: identical again, in about 9 and a half minutes while 14 other drives were busy on the same computer. One other read with B failed: see below.
 
 ### Slow-downs
 
@@ -34,9 +34,11 @@ The drive drops to a lower speed when it has trouble reading, and usually stays 
 sudo sg_raw /dev/sg4 BB 00 FF FF FF FF 00 00 00 00 00 00
 ```
 
-That command is in the `sg3-utils` package. It changes no firmware and lasts until the disc is changed. We don't know yet what makes the drive start slowly.
+That command is in the `sg3-utils` package. It changes no firmware and lasts until the disc is changed. We now send it once per disc, when the video starts. We don't know yet what makes the drive start slowly.
 
-**One read failed.** It was the first of those two loads, still at 8x, about three quarters of the way through the disc (`NO SEEK COMPLETE`). The other patched reads slowed down near the same place but finished. The original firmware had read that disc without trouble. We don't know yet whether the cause is the disc, the drive or the patch.
+**One read failed.** It was the first of those two loads, still at 8x, about three quarters of the way through the disc (`NO SEEK COMPLETE`). The disc may have had a smudge on it. After that, the same spot read without errors every time, and the read after wiping the disc was clean from start to finish. That points to the disc, but doesn't prove it.
+
+**Short pauses can be normal.** Some of the pauses we saw are exactly where the disc starts a new group of video files, probably because the ripping program needs a new key there.
 ## Read this first
 
 - **This can permanently break your drive.** If power is lost between the first and the last word, the drive may not start normally. The way back would be Sony's own updater, which is riskier. We haven't tried that.
