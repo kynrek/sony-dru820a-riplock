@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Put the speed patch on a Sony DRU-820A with firmware 2.0c. READ THE RISKS IN README.md FIRST.
 
-  python3 flash.py /dev/sgN backup.bin A|B            practice run: checks everything, writes nothing
-  python3 flash.py /dev/sgN backup.bin A|B --write    change the words. Erases nothing and never touches the boot block
-  python3 flash.py /dev/sgN backup.bin --verify       read the drive and say which patch it has
+  python3 flash.py /dev/sgN backup.bin            practice run: checks everything, writes nothing
+  python3 flash.py /dev/sgN backup.bin --write    change the words. Erases nothing and never touches the boot block
+  python3 flash.py /dev/sgN backup.bin --verify   read the drive and say whether it has the patch
 
-  --resume           go on after an interrupted run, or put B on a drive that has A
+  --resume           go on after an interrupted run, or finish a drive that has the old "patch A"
   --log-changed-ok   the drive's own log changed since the backup (it changes by itself; this program never writes it)"""
 import signal, sys
 from drive import Drive, SgDevice, Stop, WRITE_TEST, word_cdb
@@ -25,18 +25,16 @@ def done_words(now, old, todo):
 
 
 def describe(now, old):
-    for v in 'BA':
-        w = writes(old, v)
-        d = done_words(now, old, w)
-        if d is not None and len(d) == len(w):
-            return 'patch %s, complete' % v
-    d = done_words(now, old, writes(old, 'B'))
+    w = writes(old)
+    d = done_words(now, old, w)
     if d is None:
-        return 'UNKNOWN: it is not your backup, with or without a patch'
-    return 'only partly patched (%d words)' % len(d) if d else 'original'
+        return 'UNKNOWN: it is not your backup, with or without the patch'
+    if len(d) == len(w):
+        return 'patched, complete'
+    return 'only partly patched (%d of %d words)' % (len(d), len(w)) if d else 'original'
 
 
-def program(d, old, variant, todo, say):
+def program(d, old, todo, say):
     spare = SPARE + 0x40
     d.words = {tuple(word_cdb(a, new)) for a, _, new in todo} | {tuple(word_cdb(spare, 0xFFFF))}
     if d.word(spare) != 0xFFFF:
@@ -64,7 +62,7 @@ def program(d, old, variant, todo, say):
             else:
                 raise Stop('%06X did not change (%s)' % (a, why))
         end = d.read_all()
-        if end[:LOG] != apply(old, variant)[:LOG]:
+        if end[:LOG] != apply(old)[:LOG]:
             raise Stop('the final check found a difference')
         check_sums(end)
     except (Stop, OSError) as x:
@@ -77,7 +75,7 @@ def main(argv, dev=None, say=print):
     opts = {a for a in argv if a.startswith('--')}
     args = [a for a in argv if not a.startswith('--')]
     verify = '--verify' in opts
-    if opts - {'--write', '--verify', '--resume', '--log-changed-ok'} or len(args) != (2 if verify else 3) or not verify and args[2] not in ('A', 'B'):
+    if opts - {'--write', '--verify', '--resume', '--log-changed-ok'} or len(args) != 2:
         say(__doc__)
         return 2
     try:
@@ -91,11 +89,10 @@ def main(argv, dev=None, say=print):
             check_sums(now)
             say('all checksums right')
             return 0
-        variant = args[2]
-        apply(old, variant)                              # checks every word and sum before anything is sent
+        apply(old)                                       # checks every word and sum before anything is sent
         if now[LOG:] != old[LOG:] and '--log-changed-ok' not in opts:
             raise Stop('the log area differs from the backup. Make a new backup if the drive is original, or use --log-changed-ok')
-        todo = writes(old, variant)
+        todo = writes(old)
         done = done_words(now, old, todo)
         if done is None:
             raise Stop('the drive does not match the backup and this patch')
@@ -111,7 +108,7 @@ def main(argv, dev=None, say=print):
         if '--write' not in opts:
             say('practice run: %d words would change; nothing was written' % len(todo))
             return 0
-        program(d, old, variant, todo, say)
+        program(d, old, todo, say)
         return 0
     except (Stop, OSError) as x:
         say('STOP: %s' % x)

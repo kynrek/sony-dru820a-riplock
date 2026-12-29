@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Work out the speed patch for a Sony DRU-820A firmware 2.0c dump. Never talks to a drive.
 
-  python3 patch.py backup.bin A|B [patched.bin]
+  python3 patch.py backup.bin [patched.bin]
 
-A  single-layer movies read at up to 16x instead of 8x
-B  A, and dual-layer discs read at up to 12x instead of 8x
+Single-layer movies read at up to 16x instead of 8x, and dual-layer discs at up to 12x instead of 8x.
 
 Every change only turns 1 bits into 0 bits, so the drive never has to erase anything."""
 import hashlib, struct, sys
@@ -18,8 +17,8 @@ FAST, NEW_FAST = 0x13B134, 0x10B144                      # the drive's own 12x t
 RANK, NEW_RANK = 0x13B3D4, 0x10B3D4                      # list of speeds from slow to fast; empty space for ours
 
 # (address, old word, new word)
-A = [(SPARE + 2, 0xFFFF, 0x407F),                        # keeps the sum
-     (0x6928E, 0xC980, 0xC900), (0x69292, 0x40EC, 0x00EC)]   # two tests of the "this is a video disc" flag now test nothing
+VIDEO = [(SPARE + 2, 0xFFFF, 0x407F),                    # keeps the sum
+         (0x6928E, 0xC980, 0xC900), (0x69292, 0x40EC, 0x00EC)]   # two tests of the "this is a video disc" flag now test nothing
 
 
 def word(b, a):
@@ -51,10 +50,8 @@ def expect(ok, what):
         raise Stop('the firmware is not as expected: ' + what)
 
 
-def writes(b, variant):
+def writes(b):
     """the words to change, in a safe order: new tables first, the pointers to them last"""
-    if variant == 'A':
-        return list(A)
     fast = [word(b, FAST + i) for i in range(0, 16, 2)]
     expect(fast == [2, 0x105, 0x108, 0x118, 0, 0x108, 0x105, 0x118], '12x table')
     fast[2] = 0x110                                      # steps 1x 2.5x 8x 12x; the drive's own go straight from 12x to 4x
@@ -73,14 +70,14 @@ def writes(b, variant):
     for a, _, n in tables + pointers:
         struct.pack_into('<H', t, a, n)
     fix = (total(b, 0x10000, 0x1CFFFC) - total(t, 0x10000, 0x1CFFFC) - 1) & 0xFFFFFFFF
-    return A + tables + [(SPARE + 16, 0xFFFF, fix & 0xFFFF), (SPARE + 18, 0xFFFF, fix >> 16)] + pointers
+    return VIDEO + tables + [(SPARE + 16, 0xFFFF, fix & 0xFFFF), (SPARE + 18, 0xFFFF, fix >> 16)] + pointers
 
 
-def apply(b, variant):
+def apply(b):
     expect(b[0x6928C:0x69294].hex() == 'f8ec80c907f8ec40', 'video disc test')
     expect(b[SPARE - 256:SPARE + 256] == b'\xff' * 512 and b[0x10B000:0x10C000] == b'\xff' * 4096, 'empty space')
     p = bytearray(b)
-    for a, old, new in writes(b, variant):
+    for a, old, new in writes(b):
         expect(word(p, a) == old and old & new == new, 'word at %06X' % a)
         struct.pack_into('<H', p, a, new)
     check_sums(p)
@@ -88,19 +85,19 @@ def apply(b, variant):
 
 
 def main(argv):
-    if len(argv) not in (2, 3) or argv[1] not in ('A', 'B'):
+    if len(argv) not in (1, 2) or argv[0].startswith('-'):
         print(__doc__)
         return 2
     try:
         b = load(argv[0])
-        p = apply(b, argv[1])
-        for a, old, new in writes(b, argv[1]):
+        p = apply(b)
+        for a, old, new in writes(b):
             print('%06X: %04X -> %04X' % (a, old, new))
-        print('patch %s: %d words, all checksums right' % (argv[1], len(writes(b, argv[1]))))
-        if len(argv) == 3:
-            with open(argv[2], 'xb') as f:
+        print('%d words, all checksums right' % len(writes(b)))
+        if len(argv) == 2:
+            with open(argv[1], 'xb') as f:
                 f.write(p)
-            print('saved', argv[2], '(to look at; flash.py works from the backup, not from this file)')
+            print('saved', argv[1], '(to look at; flash.py works from the backup, not from this file)')
         return 0
     except (Stop, OSError) as x:
         print('STOP:', x)

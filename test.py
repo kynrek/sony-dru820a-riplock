@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests with a pretend drive and made-up firmware. Needs no drive and no Sony files:  python3 test.py"""
-import contextlib, hashlib, io, os, random, struct, tempfile
+import concurrent.futures, contextlib, hashlib, io, os, random, struct, tempfile
 import drive, dump, flash, patch
 
 
@@ -81,10 +81,27 @@ def fail_nth(n, what, times=1):
     return f
 
 
-def main():
+def setup():
     old = fake_firmware()
     patch.CODE_SHA = hashlib.sha256(old[:patch.CODE_END]).hexdigest()
-    img = {v: patch.apply(old, v) for v in 'AB'}
+    return old
+
+
+def survives_cut(bk, cut):
+    """power lost after this many words: the boot block is intact and --resume finishes the job"""
+    old = setup()
+    d = PretendDrive(old)
+    d.budget = cut
+    with contextlib.suppress(PowerCut):
+        flash.main(['x', bk, '--write'], dev=d, say=lambda _: None)
+    d.budget = None
+    return (d.rom[:0x10000] == old[:0x10000] and flash.main(['x', bk, '--write', '--resume'], dev=d, say=lambda _: None) == 0
+            and d.rom == patch.apply(old))
+
+
+def main():
+    old = setup()
+    new = patch.apply(old)
     bad = 0
 
     def t(name, ok):
@@ -109,53 +126,53 @@ def main():
             again = dump.main(['x', bk], dev=d)
         t('dump saves the flash and never overwrites', rc == 0 and again == 1 and open(bk, 'rb').read() == old and not d.programs)
 
-        for v, n in (('A', 3), ('B', 29)):
-            t('%s changes %d words, not the boot block, only 1 to 0' % (v, n), len(patch.writes(old, v)) == n and img[v][:0x10000] == old[:0x10000]
-              and all(not y & ~x for x, y in zip(old, img[v])))
-            d = PretendDrive(old)
-            t('%s practice run writes nothing' % v, run(d, v)[0] == 0 and d.rom == old and not d.programs)
-            t('%s write gives the right result' % v, run(d, v, '--write')[0] == 0 and d.rom == img[v])
-            t('%s verify' % v, any('patch %s, complete' % v in x for x in run(d, '--verify')[1]))
-            p = d.programs
-            t('%s second write does nothing' % v, run(d, v, '--write')[0] == 0 and d.programs == p)
-            good = True
-            for cut in range(n + 2):
-                d = PretendDrive(old)
-                d.budget = cut
-                run(d, v, '--write')
-                d.budget = None
-                good &= d.rom[:0x10000] == old[:0x10000] and run(d, v, '--write', '--resume')[0] == 0 and d.rom == img[v]
-            t('%s stopped after any word: boot block intact, --resume finishes it' % v, good)
+        n = 29
+        t('changes %d words, not the boot block, only 1 to 0' % n, len(patch.writes(old)) == n and new[:0x10000] == old[:0x10000]
+          and all(not y & ~x for x, y in zip(old, new)))
+        d = PretendDrive(old)
+        rc, out = run(d)
+        t('practice run writes nothing', rc == 0 and d.rom == old and not d.programs and 'practice run: 29 words' in out[-1])
+        t('verify says original', any('original' in x for x in run(d, '--verify')[1]))
+        t('write gives the right result', run(d, '--write')[0] == 0 and d.rom == new)
+        d.open = False                                   # switched off and on
+        t('verify after switching off and on', any('patched, complete' in x for x in run(d, '--verify')[1]))
+        p = d.programs
+        t('second write does nothing', run(d, '--write')[0] == 0 and d.programs == p)
+        with concurrent.futures.ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+            good = all(pool.map(survives_cut, [bk] * (n + 2), range(n + 2)))
+        t('stopped after any word: boot block intact, --resume finishes it', good)
 
         d = PretendDrive(old)
-        run(d, 'A', '--write')
-        t('B on top of A needs --resume', run(d, 'B', '--write')[0] == 1 and d.rom == img['A'] and run(d, 'B', '--write', '--resume')[0] == 0 and d.rom == img['B'])
-        t('A on a drive with B is refused', run(d, 'A', '--write')[0] == 1 and d.rom == img['B'])
+        for a, _, v in patch.VIDEO:
+            struct.pack_into('<H', d.rom, a, v)
+        half = bytes(d.rom)
+        t('a drive with the old patch A needs --resume', run(d, '--write')[0] == 1 and d.rom == half and run(d, '--write', '--resume')[0] == 0 and d.rom == new)
+        t('the old command with A or B only prints the help', run(PretendDrive(old), 'B', '--write')[0] == 2)
 
         for name, k in (('a disc in the drive', {'disc': True}), ('another firmware version', {'rev': b'2.0d'})):
             d = PretendDrive(old, **k)
-            t('refused: ' + name, run(d, 'B', '--write')[0] == 1 and not d.programs)
+            t('refused: ' + name, run(d, '--write')[0] == 1 and not d.programs)
         for name, at in (('flash differs from the backup', 0x50000), ('log changed since the backup', 0x1FA100)):
             d = PretendDrive(old)
             d.rom[at] ^= 1
-            t('refused: ' + name, run(d, 'B', '--write')[0] == 1 and not d.programs)
-        t('log changed is allowed with --log-changed-ok', run(d, 'B', '--write', '--log-changed-ok')[0] == 0)
+            t('refused: ' + name, run(d, '--write')[0] == 1 and not d.programs)
+        t('log changed is allowed with --log-changed-ok', run(d, '--write', '--log-changed-ok')[0] == 0)
 
         for what, times in (('refuse', 1), ('lost', 1), ('refuse', 99), ('gone', 10**6)):
             d = PretendDrive(old)
             d.fault = fail_nth(4, what, times)
-            rc = run(d, 'B', '--write')[0]
+            rc = run(d, '--write')[0]
             d.fault = None
             if times == 1:
-                t('one "%s" is tried again' % what, rc == 0 and d.rom == img['B'])
+                t('one "%s" is tried again' % what, rc == 0 and d.rom == new)
             else:
-                t('"%s" for good: stops, then --resume works' % what, rc == 1 and run(d, 'B', '--write', '--resume')[0] == 0 and d.rom == img['B'])
+                t('"%s" for good: stops, then --resume works' % what, rc == 1 and run(d, '--write', '--resume')[0] == 0 and d.rom == new)
         d = PretendDrive(old)
         d.stuck = patch.NEW_FAST + 4
-        t('a word that will not change: stops', run(d, 'B', '--write')[0] == 1)
+        t('a word that will not change: stops', run(d, '--write')[0] == 1)
         d = PretendDrive(old)
         d.fault = lambda c: 'short' if c[0] == 0xC5 else None
-        t('short reads: stops before writing', run(d, 'B', '--write')[0] == 1 and not d.programs)
+        t('short reads: stops before writing', run(d, '--write')[0] == 1 and not d.programs)
 
         d = drive.Drive(PretendDrive(old))
         refused = 0
