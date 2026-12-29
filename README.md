@@ -16,14 +16,20 @@ These are top speeds. A disc only reaches them in part.
 
 One drive, USB version (DRX-820U), firmware 2.0c. Times run from the start of the rip to the end of the checks.
 
-| Disc | Before | After | |
+| Disc | Before | With A | With B |
 |---|---|---|---|
-| Single layer, 4.1 GB | 10 min 58 s | **7 min 58 s** with A | Same disc |
-| The same disc | 10 min 58 s | **8 min 10 s** with B | See [Slow-downs](#slow-downs) |
-| Dual layer, about 8.3 GB | 18 min 46 s (7.4 MB/s) | **12 min 51 s (10.7 MB/s)** with B | **Different discs**, so only a rough comparison |
+| Single layer, 4.1 GB | 10 min 58 s | **7 min 58 s** | **8 min 10 s** |
+| Single layer again, after wiping it, with 14 other drives busy | | | 9 min 55 s |
+| Dual layer, about 8.3 GB | 18 min 46 s (7.4 MB/s) | not tested | **12 min 51 s (10.7 MB/s)** |
 
-All three were identical to an earlier rip of the same disc, down to the last byte. We later wiped the single-layer disc and read it once more with B: identical again, in about 9 and a half minutes while 14 other drives were busy on the same computer. One other read with B failed: see below.
+The dual-layer times are from **two different discs**, so that row is only a rough comparison. All four patched reads were identical to an earlier rip of the same disc, down to the last byte. One other read with B failed: see [Slow-downs](#slow-downs).
 
+### A or B?
+
+- **Single-layer discs: about the same.** Both allow 16x. A was 12 seconds faster in our test, but that is one good run each, and the B run started at 8x until we asked for full speed.
+- **Dual-layer discs: B is faster.** A leaves them at 8x, and B allows 12x. Many movie discs are dual layer.
+
+So B is the better choice if you have dual-layer discs. If you only read single-layer discs, A gives you the same speed with far fewer changes. We kept B.
 ### Slow-downs
 
 The drive drops to a lower speed when it has trouble reading, and usually stays there until you change the disc. The patches keep this.
@@ -39,6 +45,7 @@ That command is in the `sg3-utils` package. It changes no firmware and lasts unt
 **One read failed.** It was the first of those two loads, still at 8x, about three quarters of the way through the disc (`NO SEEK COMPLETE`). The disc may have had a smudge on it. After that, the same spot read without errors every time, and the read after wiping the disc was clean from start to finish. That points to the disc, but doesn't prove it.
 
 **Short pauses can be normal.** Some of the pauses we saw are exactly where the disc starts a new group of video files, probably because the ripping program needs a new key there.
+
 ## Read this first
 
 - **This can permanently break your drive.** If power is lost between the first and the last word, the drive may not start normally. The way back would be Sony's own updater, which is riskier. We haven't tried that.
